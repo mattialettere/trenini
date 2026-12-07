@@ -17,7 +17,7 @@ export function unlockAudio() {
     if (!AC) return;
     ctx = new AC() as AudioContext;
     master = ctx.createGain();
-    master.gain.value = muted ? 0 : 0.9;
+    master.gain.value = silent() ? 0 : 0.9;
     master.connect(ctx.destination);
     musicBus = ctx.createGain();
     musicBus.gain.value = MUSIC_VOLUME;
@@ -33,12 +33,31 @@ export function unlockAudio() {
   if (ctx.state === 'suspended') void ctx.resume();
 }
 
+/** Silenzi imposti da fuori (video pubblicitario, impostazione del portale), oltre al tasto audio. */
+const forced = new Set<string>();
+const silent = () => muted || forced.size > 0;
+const applyGain = () => {
+  if (ctx) master.gain.setTargetAtTime(silent() ? 0 : 0.9, ctx.currentTime, 0.05);
+};
+
 export const isMuted = () => muted;
 
 export function setMuted(m: boolean) {
   muted = m;
   update((s) => (s.muted = m));
-  if (ctx) master.gain.setTargetAtTime(m ? 0 : 0.9, ctx.currentTime, 0.05);
+  applyGain();
+}
+
+/** Spegne l'audio per un motivo esterno senza toccare la scelta del giocatore. */
+export function forceSilence(reason: string, on: boolean) {
+  if (on) forced.add(reason);
+  else forced.delete(reason);
+  applyGain();
+  if (ctx) {
+    // Durante un video l'audio del gioco si ferma del tutto.
+    if (reason === 'ad' && on) void ctx.suspend();
+    else if (reason === 'ad' && !on) void ctx.resume();
+  }
 }
 
 /** Abbassa la musica mentre corrono i treni, così si sentono gli sbuffi. */

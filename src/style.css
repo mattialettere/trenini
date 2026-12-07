@@ -689,3 +689,14 @@ button.go {
   padding: 0 6px;
   color: #3b2f25;
 }
+
+/* Velo durante i video dei portali: blocca i tocchi sul gioco. */
+.ad-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(0, 0, 0, 0.35);
+}
+.video-item {
+  background: rgba(255, 214, 102, 0.25);
+}
