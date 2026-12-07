@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 /** Un modello Polyfork ridotto a una sola geometria con colori per vertice. */
 export interface ModelGeo {
@@ -8,7 +9,8 @@ export interface ModelGeo {
   box: THREE.Box3;
 }
 
-const loader = new GLTFLoader();
+// Le build per i portali hanno i modelli compressi con meshopt (scripts/portal-models.ts).
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const cache = new Map<string, Promise<ModelGeo>>();
 
 export const modelUrl = (id: string) => `${import.meta.env.BASE_URL}models/${id}.glb`;

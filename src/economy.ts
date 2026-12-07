@@ -1,4 +1,5 @@
-// Monete e bonus. Le monete si guadagnano solo giocando (mai con soldi veri) e si spendono nel negozio.
+// Monete e bonus. Le monete si guadagnano giocando (e, sui portali, guardando un video facoltativo):
+// mai con soldi veri. Si spendono nel negozio.
 import { load, levelSave, update } from './save';
 
 /** Monete per le stelle di un livello. */
@@ -38,6 +39,13 @@ export function awardStars(levelId: string, stars: number): number {
     s.levels[levelId] = { ...levelSave(levelId), stars };
   });
   return gain;
+}
+
+/** Monete di un video con ricompensa (solo sui portali con pubblicità). */
+export const COINS_FOR_VIDEO = 30;
+
+export function addCoins(n: number) {
+  update((s) => (s.coins = (s.coins ?? 0) + n));
 }
 
 export function buy(id: BonusId): boolean {

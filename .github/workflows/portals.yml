@@ -1,0 +1,36 @@
+name: Build per CrazyGames e Poki
+
+# Prepara gli zip da caricare sui portali (artefatti del run): a mano da Actions, con un tag v*
+# o su ogni pull request. Non tocca il sito GitHub Pages.
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  portals:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:portals
+      # Due artefatti, ognuno con index.html nella radice: si scaricano e si caricano così come sono.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trainland-crazygames
+          path: dist-crazygames
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trainland-poki
+          path: dist-poki
+          retention-days: 30

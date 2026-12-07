@@ -36,6 +36,33 @@ La build è già pronta per itch.io: `vite.config.ts` usa `base: './'`, quindi t
 - Configurazione nel repo: segreto `BUTLER_API_KEY` (chiave API di itch.io) e variabile `ITCH_TARGET` (es. `utente/trainland`).
 - I `.glb` vanno solo dentro lo zip HTML5 giocabile nel browser: non caricarli mai come download separati. I crediti CC BY 4.0 vanno anche nella descrizione della pagina (vedi `CREDITS.md`).
 
+## CrazyGames e Poki
+
+Build separate per i due portali, con il loro SDK. Il sito GitHub Pages e lo zip per itch.io restano come prima.
+
+```sh
+npm run build:portals          # dist-crazygames/, dist-poki/ e gli zip trainland-crazygames.zip, trainland-poki.zip
+npm run build:portals -- poki  # uno solo
+```
+
+- `src/portal/` è l'adapter: il gioco chiama solo `portal.*` (inizio/fine partita, pausa pubblicitaria, video con
+  ricompensa, salvataggio). `vite build --mode crazygames` o `--mode poki` sceglie l'SDK; il sito normale usa
+  l'adapter vuoto `web.ts`, senza pubblicità.
+- Pubblicità: una pausa pubblicitaria quando si preme **Avanti** dopo un livello vinto (il portale decide se
+  mostrarla), e nel negozio un **video facoltativo** che dà 30 monete, al massimo ogni 2 minuti, mai nello stesso
+  passaggio tra due livelli in cui è appena stata mostrata una pausa. Nessun acquisto con soldi veri.
+- Sui portali i crediti CC BY restano, ma come testo senza link esterni; sparisce la scritta "Anteprima".
+- CrazyGames: progressi nel modulo dati dell'SDK (al primo avvio copia quelli già nel browser). Alla consegna
+  scegliere l'opzione "Progress Save". Il festeggiamento del sito parte solo alla prima vittoria dell'ultimo
+  livello di un mondo.
+- Caricamento: nelle build dei portali `scripts/portal-models.ts` copia solo gli 83 modelli usati, toglie
+  animazioni e scheletri e li comprime con meshopt (da 24 MB a 4,4 MB, geometria identica). All'avvio si
+  scaricano circa 1-3 MB.
+- Se l'SDK non si carica (adblock, altro dominio) il gioco parte lo stesso, senza video.
+- Prove: CrazyGames su `localhost` mostra video finti; su altri domini aggiungere `?useLocalSdk=true`. Poki va
+  provato caricando lo zip nel Poki Inspector. Gli zip escono anche dal workflow
+  `.github/workflows/portals.yml` (artefatti del run).
+
 ## Struttura
 
 - `src/core/` logica di gioco pura e deterministica: griglia, pezzi, simulazione a tick, stelle. Nessuna dipendenza da Three.js.

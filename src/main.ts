@@ -3,7 +3,8 @@ import { Result, SimSnapshot, Simulation, routeAt, scoreRun } from './core/sim';
 import { Cell, LevelDef, PlacedPiece, StockKind, Theme } from './core/types';
 import { getLang, setLang, t } from './i18n';
 import { LEVELS, WORLDS, worldOf } from './levels';
-import { BonusId, CLOCK_TICKS, SHOP, awardStars, buy, coins, owned, spend } from './economy';
+import { BonusId, CLOCK_TICKS, COINS_FOR_VIDEO, SHOP, addCoins, awardStars, buy, coins, owned, spend } from './economy';
+import { PORTAL, portal } from './portal';
 import { GameScene } from './render/scene';
 import { levelSave, load, update } from './save';
 import credits from './assets/credits.json';
@@ -12,6 +13,7 @@ import {
   crashBang,
   duckMusic,
   failJingle,
+  forceSilence,
   isMuted,
   placeTick,
   setMuted,
@@ -175,6 +177,7 @@ function unlocked(i: number) {
 
 function showHome() {
   mode = 'home';
+  portal.setPlaying(false);
   ui.innerHTML = '';
   switchLayer = null;
   duckMusic(false);
@@ -223,7 +226,7 @@ function showHome() {
         h('button', { onclick: showCredits }, t('credits')),
         muteButton(),
       ),
-      h('p', { class: 'small' }, t('prototype', { n: LEVELS.length })),
+      PORTAL === 'web' ? h('p', { class: 'small' }, t('prototype', { n: LEVELS.length })) : null,
     ),
   );
 }
@@ -232,7 +235,10 @@ function showCredits() {
   const list = h('ul', { class: 'credits' });
   for (const c of credits as { credit: string; id: string }[]) {
     const m = c.credit.match(/^(.*) by Polyfork \((https:[^)]+)\), CC BY 4\.0$/);
-    if (m) {
+    if (m && !portal.externalLinks) {
+      // Sui portali niente link verso altri siti: il credito CC BY resta, come testo.
+      list.append(h('li', {}, `${m[1]} by Polyfork (polyfork.dev), CC BY 4.0`));
+    } else if (m) {
       list.append(h('li', {}, h('a', { href: m[2], target: '_blank', rel: 'noopener' }, m[1]), ' by Polyfork, ', h('a', { href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noopener' }, 'CC BY 4.0')));
     } else list.append(h('li', {}, c.credit));
   }
@@ -263,6 +269,7 @@ async function startLevel(i: number) {
 
 function enterBuild() {
   mode = 'build';
+  portal.setPlaying(true);
   duckMusic(false);
   sim = null;
   prevSnap = curSnap = null;
@@ -384,13 +391,18 @@ function startRun() {
 
 function showResult(r: Result) {
   mode = 'result';
+  portal.setPlaying(false);
   const idx = LEVELS.indexOf(level);
   const back = h('div', { class: 'modal-back' });
   const modal = h('div', { class: 'modal panel' });
   if (r.outcome === 'won') successJingle(r.stars);
   else failJingle();
   if (r.outcome === 'won') {
+    const firstWin = levelSave(level.id).stars === 0;
     const gain = awardStars(level.id, r.stars);
+    // Festa del portale solo alla prima vittoria dell'ultimo livello di un mondo.
+    const wl = WORLDS.find((w) => w.id === worldOf(level))!;
+    if (firstWin && wl.levels[wl.levels.length - 1] === level) portal.happytime();
     const li = (ok: boolean, text: string) => h('li', { html: `${ok ? '<span class="stars"><span class="on">★</span></span>' : '<span class="stars">★</span>'} ${text}` });
     modal.append(
       h('h2', {}, t('won')),
@@ -405,7 +417,20 @@ function showResult(r: Result) {
       h('p', { class: 'gain', html: gain > 0 ? `+${coinHtml(gain)} ${t('coinsEarned')}` : `${coinHtml(coins())} ${t('noNewCoins')}` }),
     );
     const buttons = h('div', { class: 'buttons' });
-    if (idx + 1 < LEVELS.length) buttons.append(h('button', { class: 'primary', onclick: () => { back.remove(); showShop(idx + 1); } }, t('next')));
+    if (idx + 1 < LEVELS.length) {
+      buttons.append(
+        h('button', {
+          class: 'primary',
+          onclick: async (e: Event) => {
+            (e.currentTarget as HTMLButtonElement).disabled = true;
+            // Pausa pubblicitaria tra un livello e l'altro (sui portali; il portale decide se mostrarla).
+            const adShown = await portal.commercialBreak();
+            back.remove();
+            showShop(idx + 1, adShown);
+          },
+        }, t('next')),
+      );
+    }
     buttons.append(h('button', { onclick: () => { back.remove(); enterBuild(); } }, t('retry')), h('button', { onclick: () => { scene.resetTrains(); showHome(); } }, t('levels')));
     modal.append(buttons);
   } else {
@@ -420,15 +445,50 @@ function showResult(r: Result) {
 
 const BONUS_ICON: Record<BonusId, string> = { piece: PIECE_ICON.straight, signal: PIECE_ICON.signal, clock: '⏱', hint: '💡' };
 
+let lastVideo = -Infinity;
+/** Secondi tra un video con ricompensa e il successivo. */
+const VIDEO_COOLDOWN = 120;
+
+/** Riga del negozio "guarda un video per avere monete": solo sui portali, mai insieme a una pausa pubblicitaria. */
+function videoRow(redraw: () => void) {
+  const wait = Math.ceil(VIDEO_COOLDOWN - (performance.now() - lastVideo) / 1000);
+  const btn = h('button', { class: 'primary', disabled: wait > 0, html: wait > 0 ? `⏳ ${Math.floor(wait / 60)}:${String(wait % 60).padStart(2, '0')}` : `▶ +${coinHtml(COINS_FOR_VIDEO)}` });
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    const ok = await portal.rewardedBreak();
+    if (ok) {
+      lastVideo = performance.now();
+      addCoins(COINS_FOR_VIDEO);
+      placeTick();
+      toast(t('videoThanks', { n: COINS_FOR_VIDEO }));
+    } else toast(t('videoNone'));
+    redraw();
+  });
+  return h(
+    'div',
+    { class: 'shop-item video-item' },
+    h('span', { class: 'shop-icon' }, '🎬'),
+    h('div', { class: 'shop-text' }, h('b', {}, t('videoTitle')), h('span', {}, t('videoDesc', { n: COINS_FOR_VIDEO }))),
+    btn,
+  );
+}
+
 /** Negozio: tra un livello e l'altro (next = indice del livello da giocare dopo) o dal menu (null). */
-function showShop(next: number | null) {
+function showShop(next: number | null, adShown = false) {
   mode = next === null ? mode : 'result';
+  let videoTimer = 0;
   const back = h('div', { class: 'modal-back' });
   const modal = h('div', { class: 'modal panel shop' });
   const draw = () => {
     modal.innerHTML = '';
     modal.append(h('h2', {}, t('shop')), h('p', { class: 'coins-line', html: coinHtml(coins()) }));
     const list = h('div', { class: 'shop-list' });
+    clearTimeout(videoTimer);
+    if (portal.hasRewarded && !adShown) {
+      list.append(videoRow(draw));
+      // Aggiorna l'attesa del prossimo video finché il negozio è aperto.
+      if (performance.now() - lastVideo < VIDEO_COOLDOWN * 1000) videoTimer = window.setTimeout(() => back.isConnected && draw(), 1000);
+    }
     for (const b of SHOP) {
       list.append(
         h(
@@ -708,6 +768,26 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('resize', () => scene.resize());
 
+if (PORTAL !== 'web') {
+  // Nei portali il gioco è in un iframe: frecce e spazio non devono far scorrere la pagina.
+  window.addEventListener('keydown', (e) => {
+    if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
+  });
+}
+
+// Durante un video: audio spento e un velo che blocca i tocchi sul gioco.
+portal.setAdHooks(
+  () => {
+    forceSilence('ad', true);
+    if (!document.querySelector('.ad-veil')) document.body.append(h('div', { class: 'ad-veil' }));
+  },
+  () => {
+    forceSilence('ad', false);
+    document.querySelector('.ad-veil')?.remove();
+  },
+);
+portal.onMuteRequest((m) => forceSilence('portal', m));
+
 // Evita che il dito rimbalzi la pagina su iOS.
 document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
 
@@ -771,6 +851,7 @@ function frame(now: number) {
   scene.setBoard(board);
   scene.resize();
   showHome();
+  portal.loadingFinished();
   requestAnimationFrame(frame);
   // Utile per i test automatici e per il debug da console.
   (window as any).trainland = { board: () => board, sim: () => sim, startLevel, startRun, scene, dirBetween, levels: LEVELS };
